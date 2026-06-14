@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Base64 Tool – Test Suite</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #0f1117; --surface: #1a1d27; --surface2: #22263a;
+      --border: #2e3350; --text: #e2e8f0; --muted: #8892a4;
+      --green: #22c55e; --red: #ef4444; --yellow: #f59e0b;
+      --accent: #14b8a6; --accent-light: #2dd4bf;
+      --radius: 8px;
+      --mono: 'Fira Code', 'JetBrains Mono', Consolas, monospace;
+    }
+    body {
+      background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      padding: 24px 20px; min-height: 100vh;
+    }
+    h1 { font-size: 22px; font-weight: 700; color: var(--accent-light); margin-bottom: 4px; }
+    .subtitle { font-size: 13px; color: var(--muted); margin-bottom: 24px; }
+    .summary {
+      display: flex; gap: 20px; flex-wrap: wrap;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 16px 20px;
+      margin-bottom: 24px; font-size: 14px;
+    }
+    .summary-item { display: flex; flex-direction: column; gap: 2px; }
+    .summary-item .val { font-size: 26px; font-weight: 700; font-family: var(--mono); }
+    .summary-item .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+    .val-pass { color: var(--green); }
+    .val-fail { color: var(--red); }
+    .val-total { color: var(--accent-light); }
+    .group { margin-bottom: 20px; }
+    .group-title {
+      font-size: 11px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.1em; color: var(--muted); margin-bottom: 8px;
+    }
+    .test-row {
+      display: flex; align-items: flex-start; gap: 10px;
+      padding: 10px 14px; background: var(--surface);
+      border: 1px solid var(--border); border-radius: var(--radius);
+      margin-bottom: 6px; font-size: 13px;
+    }
+    .test-row.pass { border-left: 3px solid var(--green); }
+    .test-row.fail { border-left: 3px solid var(--red); }
+    .badge {
+      min-width: 48px; text-align: center; font-size: 11px; font-weight: 700;
+      padding: 2px 8px; border-radius: 4px; flex-shrink: 0;
+    }
+    .badge-pass { background: rgba(34,197,94,0.15); color: var(--green); }
+    .badge-fail { background: rgba(239,68,68,0.15); color: var(--red); }
+    .test-name { font-weight: 600; color: var(--text); }
+    .test-detail { font-size: 12px; color: var(--muted); font-family: var(--mono); margin-top: 3px; word-break: break-all; }
+    .test-error { font-size: 12px; color: #fca5a5; font-family: var(--mono); margin-top: 3px; word-break: break-all; }
+    .test-content { flex: 1; }
+    #run-btn {
+      background: var(--accent); color: #0f1117;
+      border: none; padding: 10px 24px; border-radius: var(--radius);
+      font-size: 14px; font-weight: 700; cursor: pointer; margin-bottom: 20px;
+    }
+    #run-btn:hover { background: var(--accent-light); }
+  </style>
+</head>
+<body>
+
+<h1>Base64 Encoder/Decoder – Test Suite</h1>
+<p class="subtitle">Self-contained browser tests. Click "Run Tests" to execute all checks.</p>
+
+<button id="run-btn">▶ Run Tests</button>
+
+<div class="summary" id="summary" style="display:none">
+  <div class="summary-item">
+    <span class="val val-pass" id="s-pass">0</span>
+    <span class="lbl">Passed</span>
+  </div>
+  <div class="summary-item">
+    <span class="val val-fail" id="s-fail">0</span>
+    <span class="lbl">Failed</span>
+  </div>
+  <div class="summary-item">
+    <span class="val val-total" id="s-total">0</span>
+    <span class="lbl">Total</span>
+  </div>
+</div>
+
+<div id="output"></div>
+
+<script>
+  /* ── Inline implementations (same logic as index.html) ──── */
+
+  function encodeBase64(str, urlSafe) {
+    const bytes = new TextEncoder().encode(str);
+    let b64 = btoa(String.fromCharCode(...bytes));
+    if (urlSafe) b64 = toUrlSafe(b64);
+    return b64;
+  }
+
+  function decodeBase64(b64, urlSafe) {
+    if (urlSafe) b64 = fromUrlSafe(b64);
+    const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+    const raw = atob(padded);
+    const bytes = Uint8Array.from(raw, c => c.charCodeAt(0));
+    return new TextDecoder().decode(bytes);
+  }
+
+  function toUrlSafe(b64) {
+    return b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function fromUrlSafe(b64) {
+    return b64.replace(/-/g, '+').replace(/_/g, '/');
+  }
+
+  function isValidBase64(str, urlSafe) {
+    if (str === '') return true;
+    return urlSafe
+      ? /^[A-Za-z0-9\-_]*$/.test(str)
+      : /^[A-Za-z0-9+/]*={0,2}$/.test(str);
+  }
+
+  function byteSize(str) {
+    return new TextEncoder().encode(str).length;
+  }
+
+  function formatBytes(n) {
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    return (n / (1024 * 1024)).toFixed(2) + ' MB';
+  }
+
+  function makeDataUri(mime, b64) {
+    return `data:${mime};base64,${b64}`;
+  }
+
+  /* ── Test framework ──────────────────────────────────────── */
+
+  let passCount = 0, failCount = 0;
+  const groups = {};
+
+  function assert(name, group, fn) {
+    if (!groups[group]) groups[group] = [];
+    let passed = false, detail = '', err = '';
+    try {
+      const result = fn();
+      if (result && result.ok) {
+        passed = true;
+        detail = result.detail || '';
+      } else {
+        err = (result && result.err) ? result.err : 'Assertion failed';
+        detail = (result && result.detail) ? result.detail : '';
+      }
+    } catch (e) {
+      err = String(e);
+    }
+    if (passed) passCount++; else failCount++;
+    groups[group].push({ name, passed, detail, err });
+  }
+
+  function ok(detail) { return { ok: true, detail }; }
+  function fail(err, detail) { return { ok: false, err, detail: detail || '' }; }
+
+  function eq(a, b) {
+    if (a === b) return ok(`"${String(a).slice(0,80)}"`);
+    return fail(`Expected: "${String(b).slice(0,80)}"`, `Got: "${String(a).slice(0,80)}"`);
+  }
+
+  function isTrue(v, msg) {
+    if (v) return ok(msg || 'true');
+    return fail(msg || 'Expected true, got false');
+  }
+
+  function isFalse(v, msg) {
+    if (!v) return ok(msg || 'false');
+    return fail(msg || 'Expected false, got true');
+  }
+
+  function throws(fn, msg) {
+    try { fn(); return fail(msg || 'Expected exception'); }
+    catch (e) { return ok('threw: ' + String(e).slice(0, 60)); }
+  }
+
+  /* ── Test cases ──────────────────────────────────────────── */
+
+  function runTests() {
+    passCount = 0; failCount = 0;
+
+    /* GROUP 1 — encodeBase64 ASCII */
+    const G1 = 'encodeBase64 – ASCII';
+    assert('Empty string → empty string', G1, () => eq(encodeBase64('', false), ''));
+    assert('ASCII letters "Hello"', G1, () => eq(encodeBase64('Hello', false), 'SGVsbG8='));
+    assert('Alphanumeric + symbol "abc123!@#"', G1, () =>
+      eq(encodeBase64('abc123!@#', false), 'YWJjMTIzIUAj'));
+    assert('Long ASCII string round-trips via btoa', G1, () => {
+      const s = 'The quick brown fox jumps over the lazy dog 0123456789';
+      const encoded = encodeBase64(s, false);
+      return isTrue(encoded === btoa(s), 'matches btoa()');
+    });
+
+    /* GROUP 2 — encodeBase64 UTF-8 */
+    const G2 = 'encodeBase64 – UTF-8 multibyte';
+    assert('Japanese "こんにちは"', G2, () => {
+      const b64 = encodeBase64('こんにちは', false);
+      return isTrue(b64.length > 0 && /^[A-Za-z0-9+/=]+$/.test(b64), b64);
+    });
+    assert('Emoji "🎉🚀" encodes without error', G2, () => {
+      const b64 = encodeBase64('🎉🚀', false);
+      return isTrue(b64.length > 0, b64);
+    });
+    assert('Korean "안녕하세요"', G2, () => {
+      const b64 = encodeBase64('안녕하세요', false);
+      return isTrue(b64.length > 0 && /^[A-Za-z0-9+/=]+$/.test(b64), b64);
+    });
+    assert('Arabic "مرحبا"', G2, () => {
+      const b64 = encodeBase64('مرحبا', false);
+      return isTrue(b64.length > 0 && /^[A-Za-z0-9+/=]+$/.test(b64), b64);
+    });
+
+    /* GROUP 3 — decodeBase64 happy path */
+    const G3 = 'decodeBase64 – happy path';
+    assert('Standard Base64 "SGVsbG8="→"Hello"', G3, () =>
+      eq(decodeBase64('SGVsbG8=', false), 'Hello'));
+    assert('No-padding "SGVsbG8" decodes correctly', G3, () =>
+      eq(decodeBase64('SGVsbG8', false), 'Hello'));
+    assert('Long string decodes to original', G3, () => {
+      const original = 'Lorem ipsum dolor sit amet, consectetur adipiscing elit.';
+      const b64 = btoa(original);
+      return eq(decodeBase64(b64, false), original);
+    });
+    assert('Decode "YQ==" → "a"', G3, () =>
+      eq(decodeBase64('YQ==', false), 'a'));
+
+    /* GROUP 4 — decodeBase64 error cases */
+    const G4 = 'decodeBase64 – error / edge cases';
+    assert('Empty string → empty string', G4, () =>
+      eq(decodeBase64('', false), ''));
+    assert('Invalid chars caught by isValidBase64', G4, () =>
+      isFalse(isValidBase64('!!!invalid!!!', false), 'invalid chars rejected'));
+    assert('Invalid Base64 with spaces rejected', G4, () =>
+      isFalse(isValidBase64('SGVs bG8=', false), 'space rejected'));
+    assert('Corrupt input throws in atob path', G4, () =>
+      throws(() => decodeBase64('SGVsbG8====CORRUPT', false), 'corrupt pads throw'));
+
+    /* GROUP 5 — URL-safe conversion */
+    const G5 = 'URL-safe Base64 (RFC 4648 §5)';
+    assert('toUrlSafe: + → -', G5, () =>
+      eq(toUrlSafe('a+b'), 'a-b'));
+    assert('toUrlSafe: / → _', G5, () =>
+      eq(toUrlSafe('a/b'), 'a_b'));
+    assert('toUrlSafe: trailing = stripped', G5, () =>
+      eq(toUrlSafe('YQ=='), 'YQ'));
+    assert('fromUrlSafe: - → +', G5, () =>
+      eq(fromUrlSafe('a-b'), 'a+b'));
+    assert('fromUrlSafe: _ → /', G5, () =>
+      eq(fromUrlSafe('a_b'), 'a/b'));
+    assert('encodeBase64 URL-safe mode uses - and _', G5, () => {
+      // Need a string whose base64 contains + or /
+      // ">" in base64 is "Pg=="  — let's pick "ÿ" which gives "/w=="
+      const b64 = encodeBase64('ÿ', true); // ÿ → /w== → _w
+      return isTrue(!b64.includes('+') && !b64.includes('/') && !b64.includes('='), b64);
+    });
+
+    /* GROUP 6 — Round-trip (encode → decode) */
+    const G6 = 'Round-trip encode → decode';
+    assert('ASCII "Hello, World!"', G6, () => {
+      const s = 'Hello, World!';
+      return eq(decodeBase64(encodeBase64(s, false), false), s);
+    });
+    assert('Japanese "日本語テスト"', G6, () => {
+      const s = '日本語テスト';
+      return eq(decodeBase64(encodeBase64(s, false), false), s);
+    });
+    assert('Emoji "😀🌍🎵"', G6, () => {
+      const s = '😀🌍🎵';
+      return eq(decodeBase64(encodeBase64(s, false), false), s);
+    });
+    assert('Mixed ASCII + multibyte "Hello 世界 🌏"', G6, () => {
+      const s = 'Hello 世界 🌏';
+      return eq(decodeBase64(encodeBase64(s, false), false), s);
+    });
+    assert('URL-safe round-trip "Hello/World+Base="', G6, () => {
+      const s = 'Hello/World+Base=';
+      return eq(decodeBase64(encodeBase64(s, true), true), s);
+    });
+
+    /* GROUP 7 — Byte / char counting */
+    const G7 = 'Byte / char count';
+    assert('ASCII: byteSize("abc") = 3', G7, () =>
+      eq(byteSize('abc'), 3));
+    assert('Multibyte: byteSize("こ") = 3 (UTF-8)', G7, () =>
+      eq(byteSize('こ'), 3));
+    assert('Mixed: byteSize("A日") = 4 (1+3)', G7, () =>
+      eq(byteSize('A日'), 4));
+    assert('Emoji: byteSize("🎉") = 4', G7, () =>
+      eq(byteSize('🎉'), 4));
+
+    /* GROUP 8 — data URI generation */
+    const G8 = 'data URI generation';
+    assert('image/png data URI prefix', G8, () => {
+      const uri = makeDataUri('image/png', 'abc123');
+      return isTrue(uri.startsWith('data:image/png;base64,'), uri.slice(0, 40));
+    });
+    assert('application/pdf data URI prefix', G8, () => {
+      const uri = makeDataUri('application/pdf', 'abc123');
+      return isTrue(uri.startsWith('data:application/pdf;base64,'), uri.slice(0, 40));
+    });
+    assert('text/plain data URI prefix', G8, () => {
+      const uri = makeDataUri('text/plain', 'abc123');
+      return isTrue(uri.startsWith('data:text/plain;base64,'), uri.slice(0, 40));
+    });
+    assert('data URI contains correct Base64 payload', G8, () => {
+      const b64 = encodeBase64('test content', false);
+      const uri = makeDataUri('text/plain', b64);
+      return isTrue(uri.endsWith(b64), 'payload matches');
+    });
+
+    /* GROUP 9 — isValidBase64 */
+    const G9 = 'Input validation';
+    assert('Empty string is valid', G9, () =>
+      isTrue(isValidBase64('', false), 'empty valid'));
+    assert('"SGVsbG8=" is valid standard Base64', G9, () =>
+      isTrue(isValidBase64('SGVsbG8=', false), 'valid'));
+    assert('"SGVsbG8-" is invalid standard (has -, a URL-safe char)', G9, () =>
+      isFalse(isValidBase64('SGVsbG8-', false), 'dash rejected in standard mode'));
+    assert('"SGVsbG8-" is valid URL-safe Base64', G9, () =>
+      isTrue(isValidBase64('SGVsbG8-', true), 'dash ok in URL-safe'));
+
+    /* GROUP 10 — formatBytes */
+    const G10 = 'formatBytes utility';
+    assert('formatBytes(0) = "0 B"', G10, () =>
+      eq(formatBytes(0), '0 B'));
+    assert('formatBytes(1023) = "1023 B"', G10, () =>
+      eq(formatBytes(1023), '1023 B'));
+    assert('formatBytes(1024) = "1.0 KB"', G10, () =>
+      eq(formatBytes(1024), '1.0 KB'));
+    assert('formatBytes(1048576) = "1.00 MB"', G10, () =>
+      eq(formatBytes(1048576), '1.00 MB'));
+
+    renderResults();
+  }
+
+  /* ── Render ──────────────────────────────────────────────── */
+
+  function escHtml(s) {
+    return String(s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function renderResults() {
+    const total = passCount + failCount;
+
+    document.getElementById('s-pass').textContent  = passCount;
+    document.getElementById('s-fail').textContent  = failCount;
+    document.getElementById('s-total').textContent = total;
+    document.getElementById('summary').style.display = 'flex';
+
+    const out = document.getElementById('output');
+    out.innerHTML = '';
+
+    for (const [groupName, tests] of Object.entries(groups)) {
+      const div = document.createElement('div');
+      div.className = 'group';
+
+      const title = document.createElement('div');
+      title.className = 'group-title';
+      title.textContent = groupName + ` (${tests.filter(t=>t.passed).length}/${tests.length})`;
+      div.appendChild(title);
+
+      for (const t of tests) {
+        const row = document.createElement('div');
+        row.className = 'test-row ' + (t.passed ? 'pass' : 'fail');
+
+        const badge = document.createElement('span');
+        badge.className = 'badge ' + (t.passed ? 'badge-pass' : 'badge-fail');
+        badge.textContent = t.passed ? 'PASS' : 'FAIL';
+        row.appendChild(badge);
+
+        const content = document.createElement('div');
+        content.className = 'test-content';
+        content.innerHTML = `<div class="test-name">${escHtml(t.name)}</div>`;
+        if (t.detail) content.innerHTML += `<div class="test-detail">${escHtml(t.detail)}</div>`;
+        if (t.err)    content.innerHTML += `<div class="test-error">✗ ${escHtml(t.err)}</div>`;
+        row.appendChild(content);
+
+        div.appendChild(row);
+        console.log((t.passed ? '✓' : '✗') + ' ' + t.name + (t.err ? ' — ' + t.err : ''));
+      }
+
+      out.appendChild(div);
+    }
+
+    console.log(`\n=== ${passCount}/${total} tests passed ===`);
+  }
+
+  document.getElementById('run-btn').addEventListener('click', () => {
+    Object.keys(groups).forEach(k => delete groups[k]);
+    runTests();
+  });
+</script>
+</body>
+</html>
